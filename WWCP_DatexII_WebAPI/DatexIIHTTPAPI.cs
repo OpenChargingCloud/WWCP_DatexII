@@ -95,10 +95,12 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
         public DatexIIHTTPAPI(HTTPServer                                    HTTPServer,
                               Func<EnergyInfrastructureTablePublication?>   TablePublication,
                               Func<EnergyInfrastructureStatusPublication?>  StatusPublication,
-                              HTTPPath?                                     RootPath   = null)
+                              HTTPPath?                                     RootPath      = null,
+                              String?                                       LoggingPath   = null)
 
             : base(HTTPServer,
-                   RootPath: RootPath)
+                   RootPath:     RootPath,
+                   LoggingPath:  LoggingPath)
 
         {
 
