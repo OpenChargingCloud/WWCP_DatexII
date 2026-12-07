@@ -111,6 +111,12 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
         /// </summary>
         public static readonly TimeSpan DefaultMaxRetryDelay  = TimeSpan.FromMinutes(5);
 
+        /// <summary>
+        /// How long a push waits for a revocation list or an OCSP responder when it judges the certificate of the
+        /// Mobilithek, before it goes ahead without the answer: three seconds, as a WWCP node waits.
+        /// </summary>
+        public static readonly TimeSpan RevocationWait         = TimeSpan.FromSeconds(3);
+
         #endregion
 
         #region Properties
@@ -170,7 +176,7 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
         /// <param name="StaticPublicationId">The publication of the Mobilithek taking the table publications.</param>
         /// <param name="DynamicPublicationId">The publication of the Mobilithek taking the status publications.</param>
         /// <param name="MachineCertificate">The machine certificate of the data provider's organisation, with its private key, as the Mobilithek issued it.</param>
-        /// <param name="TrustedRootCertificates">The root certificates the certificate of the Mobilithek is checked against, e.g. its certificate chain from mobilithek.info/help/download; else the operating system checks it.</param>
+        /// <param name="TrustedRootCertificates">The root certificates the certificate of the Mobilithek is checked against, e.g. its certificate chain from mobilithek.info/help/download; else the roots of the operating system. Either way its revocation is asked online, for at most <see cref="RevocationWait"/>: what is revoked is refused, what could not be asked in time is not held against it.</param>
         /// <param name="PublicationURL">The publication URL; that of the Mobilithek by default.</param>
         /// <param name="Compress">Whether to push gzip compressed; true by default.</param>
         /// <param name="RequestTimeout">The longest time a push may take; 60 seconds by default.</param>
@@ -204,7 +210,7 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
             this.httpClient            = new HTTPClient(this.PublicationURL,
                                                         RemoteCertificateValidator:  roots is { Length: > 0 }
                                                                                          ? ValidateBy(roots)
-                                                                                         : null,
+                                                                                         : ValidateByTheMachine,
                                                         ClientCertificates:          MachineCertificate is not null
                                                                                          ? [ MachineCertificate ]
                                                                                          : null);
@@ -421,6 +427,9 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
                                           403  => "The machine certificate is not authorised for the publication, or the offer does not take HTTPS pushes!",
                                           404  => "The publication is unknown or expired!",
                                           422  => "The offer takes deltas, but the publication has no valid exchange protocol or an invalid syntax!",
+                                          // Written by the client, which says why: the push never reached the
+                                          // Mobilithek - no connection, or a certificate of it refused.
+                                          0    => $"The push did not reach the Mobilithek: {response.HTTPBodyAsUTF8String}",
                                           _    => $"The Mobilithek answered {code}!"
                                       });
 
@@ -460,7 +469,7 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
 
         #endregion
 
-        #region (private static) GZip(Content) / ValidateBy(RootCertificates)
+        #region (private static) GZip(Content) / ValidateBy(RootCertificates) / ValidateByTheMachine(...)
 
         private static Byte[] GZip(Byte[] Content)
         {
@@ -491,7 +500,7 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
                    using var x509Chain = new X509Chain();
 
                    x509Chain.ChainPolicy.TrustMode          = X509ChainTrustMode.CustomRootTrust;
-                   x509Chain.ChainPolicy.RevocationMode     = X509RevocationMode.NoCheck;
+                   AskOnline(x509Chain.ChainPolicy);
                    x509Chain.ChainPolicy.CustomTrustStore.AddRange(RootCertificates.ToArray());
 
                    if (chain is not null)
@@ -500,10 +509,101 @@ namespace cloud.charging.open.protocols.DatexII.v3.WebAPI
 
                    var isValid = x509Chain.Build(certificate);
 
+                   if (RevokedIn(x509Chain) is String revoked)
+                       return TLSValidationResult.Failed($"The certificate of the server is not to be trusted: {revoked} is revoked!");
+
                    return TLSValidationResult.From(isValid,
                                                    x509Chain.ChainStatus.Select(status => status.StatusInformation));
 
                };
+
+        /// <summary>
+        /// Check the certificate of the Mobilithek against the roots of the operating system, as the handshake did,
+        /// and ask whether its chain is revoked, which the handshake does not.
+        /// </summary>
+        private static TLSValidationResult ValidateByTheMachine(Object             Sender,
+                                                                X509Certificate2?  Certificate,
+                                                                X509Chain?         Chain,
+                                                                IHTTPClient        Client,
+                                                                SslPolicyErrors    PolicyErrors)
+        {
+
+            if (Certificate is null)
+                return TLSValidationResult.Failed("The server sent no certificate!");
+
+            if (PolicyErrors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch))
+                return TLSValidationResult.Failed("The certificate of the server is not for its name!");
+
+            if (PolicyErrors != SslPolicyErrors.None || Chain is null)
+                return TLSValidationResult.Failed($"The certificate of the server is not to be trusted: {PolicyErrors}!");
+
+            var elements = Chain.ChainElements;
+
+            // Nobody to ask about a certificate that is its own root.
+            if (elements.Count < 2)
+                return TLSValidationResult.Success();
+
+            try
+            {
+
+                // Built again against the root the machine's chain ended at, which the machine trusted already.
+                using var online = new X509Chain();
+
+                online.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                online.ChainPolicy.CustomTrustStore.Add(elements[elements.Count - 1].Certificate);
+
+                for (var i = 1; i < elements.Count - 1; i++)
+                    online.ChainPolicy.ExtraStore.Add(elements[i].Certificate);
+
+                AskOnline(online.ChainPolicy);
+
+                online.Build(Certificate);
+
+                return RevokedIn(online) is String revoked
+                           ? TLSValidationResult.Failed($"The certificate of the server is not to be trusted: {revoked} is revoked!")
+                           : TLSValidationResult.Success();
+
+            }
+            catch
+            {
+                // Not asked is not revoked.
+                return TLSValidationResult.Success();
+            }
+
+        }
+
+        /// <summary>
+        /// Ask for revocation online, for at most <see cref="RevocationWait"/>, and hold nothing against a certificate
+        /// whose status could not be had.
+        /// </summary>
+        private static void AskOnline(X509ChainPolicy Policy)
+        {
+
+            Policy.RevocationMode       = X509RevocationMode.Online;
+            Policy.UrlRetrievalTimeout  = RevocationWait;
+            Policy.VerificationFlags   |= X509VerificationFlags.IgnoreEndRevocationUnknown                 |
+                                          X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown |
+                                          X509VerificationFlags.IgnoreRootRevocationUnknown;
+
+        }
+
+        /// <summary>
+        /// The first certificate of a chain built online that is revoked, as a sentence names it, or null for none.
+        /// </summary>
+        private static String? RevokedIn(X509Chain Chain)
+        {
+
+            var elements = Chain.ChainElements;
+
+            for (var i = 0; i < elements.Count; i++)
+                if (elements[i].ChainElementStatus.Any(status => status.Status.HasFlag(X509ChainStatusFlags.Revoked)))
+                    return i == 0
+                               ? "its certificate"
+                               : $"the certificate of '{elements[i].Certificate.GetNameInfo(X509NameType.SimpleName, false)}' in its chain";
+
+            return null;
+
+        }
 
         #endregion
 
