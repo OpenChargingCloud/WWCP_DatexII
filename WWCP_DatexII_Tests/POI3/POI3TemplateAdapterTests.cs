@@ -29,6 +29,7 @@ using cloud.charging.open.protocols.WWCP.POI.tests;
 
 using POI     = cloud.charging.open.protocols.WWCP.POI;
 using Address = org.GraphDefined.Vanaheimr.Illias.Address;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

@@ -39,6 +39,7 @@ using cloud.charging.open.protocols.WWCP.POI.tests;
 using POI     = cloud.charging.open.protocols.WWCP.POI;
 using Address = org.GraphDefined.Vanaheimr.Illias.Address;
 using cloud.charging.open.protocols.DatexII.v3;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
@@ -885,7 +886,7 @@ namespace cloud.charging.open.protocols.DatexII.Tests.POI3
 
                 => POI.POIEnergyStatus.ToText(new POI.EnergyInfo(Watt.FromW(Used),
                                                                  Watt.FromW(22000),
-                                                                 CurrentVoltage:         org.GraphDefined.Vanaheimr.Illias.Volt.FromV(Volt),
+                                                                 CurrentVoltage:         org.GraphDefined.Vanaheimr.MetrologicalCBOR.Volt.FromV(Volt),
                                                                  RemainingChargingTime:  TimeSpan.FromMinutes(Minutes)));
 
             ElectricChargingPointStatus PointOf(EnergyInfrastructureStatusPublication Delta)

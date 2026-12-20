@@ -36,6 +36,7 @@ using Address    = org.GraphDefined.Vanaheimr.Illias.Address;
 using DXAddress  = cloud.charging.open.protocols.DatexII.v3.LocationExtension.Address;
 using DXImage    = cloud.charging.open.protocols.DatexII.v3.Facilities.Image;
 using DXTimeZone = cloud.charging.open.protocols.DatexII.v3.Facilities.TimeZone;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

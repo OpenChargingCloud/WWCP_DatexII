@@ -29,6 +29,7 @@ using cloud.charging.open.protocols.DatexII.v3.Facilities;
 using cloud.charging.open.protocols.DatexII.v3.LocationExtension;
 using cloud.charging.open.protocols.DatexII.v3.LocationReferencing;
 using cloud.charging.open.protocols.DatexII.v3.EnergyInfrastructure;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

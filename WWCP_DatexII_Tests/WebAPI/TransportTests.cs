@@ -38,6 +38,7 @@ using cloud.charging.open.protocols.DatexII.v3.EnergyInfrastructure;
 using cloud.charging.open.protocols.WWCP.POI.tests;
 
 using POI = cloud.charging.open.protocols.WWCP.POI;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

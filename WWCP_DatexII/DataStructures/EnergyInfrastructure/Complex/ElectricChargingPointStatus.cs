@@ -25,6 +25,7 @@ using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.DatexII.v3.Common;
 using cloud.charging.open.protocols.DatexII.v3.Facilities;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
